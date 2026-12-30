@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Bảo tàng Số 3D: Chiến dịch Việt Bắc Thu - Đông 1947</title>
+  <style>
+    :root {
+      --bg: #12100e;
+      --panel: rgba(24, 20, 17, 0.88);
+      --panel-border: rgba(212, 168, 83, 0.32);
+      --text: #f3ead8;
+      --muted: #b9aa8e;
+      --accent: #d4a853;
+      --accent-2: #9c4a2b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      touch-action: none;
+    }
+    #canvas-wrap { position: fixed; inset: 0; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    .hud {
+      position: fixed; z-index: 10; pointer-events: none;
+      inset: 0; display: flex; flex-direction: column; justify-content: space-between;
+      padding: 14px;
+    }
+    .hud-row { display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
+    .panel {
+      pointer-events: auto;
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    }
+    .title-box h1 { font-size: 15px; letter-spacing: 0.4px; color: var(--accent); }
+    .title-box p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    button {
+      background: rgba(255,255,255,0.06);
+      color: var(--text);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+    button.active {
+      background: var(--accent); color: #1a140c; font-weight: 600; border-color: var(--accent);
+    }
+
+    .bottom-bar { display: flex; gap: 10px; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; }
+    .help-text { font-size: 11.5px; color: var(--muted); max-width: 440px; line-height: 1.45; }
+
+    #minimap {
+      pointer-events: auto;
+      width: 146px; height: 146px;
+      border-radius: 12px;
+      border: 1px solid var(--panel-border);
+      background: rgba(16, 13, 10, 0.9);
+    }
+
+    #info-drawer {
+      position: fixed; top: 76px; right: 14px; z-index: 20;
+      width: min(360px, calc(100vw - 28px));
+      max-height: calc(100vh - 180px);
+      overflow-y: auto;
+      display: none;
+    }
+    #info-drawer.open { display: block; }
+    #info-drawer .zone-tag {
+      display: inline-block; font-size: 11px; color: var(--accent);
+      border: 1px solid var(--panel-border); border-radius: 999px;
+      padding: 2px 8px; margin-bottom: 8px;
+    }
+    #info-drawer h2 { font-size: 17px; margin-bottom: 6px; }
+    #info-drawer .meta { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+    #info-drawer p { font-size: 13px; line-height: 1.55; margin-bottom: 10px; }
+    .drawer-actions { display: flex; gap: 8px; margin-top: 8px; }
+
+    #toast {
+      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+      background: rgba(212, 168, 83, 0.95); color: #16110a;
+      padding: 7px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+      opacity: 0; transition: opacity 0.25s ease; z-index: 30; pointer-events: none;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+
+  <div class="hud">
+    <div class="hud-row">
+      <div class="panel title-box">
+        <h1>BẢO TÀNG SỐ 3D · VIỆT BẮC 1947</h1>
+        <p id="status-line">Chế độ Orbit · Khu vực: Sảnh chính</p>
+      </div>
+
+      <div class="panel controls">
+        <button id="btn-orbit" class="active">Orbit</button>
+        <button id="btn-walk">Walk (WASD)</button>
+        <span style="opacity:.35">|</span>
+        <button data-area="0" class="active">Khu 1: Sảnh</button>
+        <button data-area="1">Khu 2: Sông Lô</button>
+        <button data-area="2">Khu 3: Bông Lau</button>
+        <button data-area="3">Khu 4: Hậu cần</button>
+        <span style="opacity:.35">|</span>
+        <button id="btn-reset">Đặt lại</button>
+        <button id="btn-shot">Chụp PNG</button>
+      </div>
+    </div>
+
+    <div class="bottom-bar">
+      <div class="panel help-text">
+        <strong>Điều khiển:</strong> Kéo chuột/chạm để xoay · Cuộn/chụm để zoom ·
+        <strong>Walk:</strong> W/A/S/D hoặc nhấp đúp xuống sàn · <strong>E/C:</strong> đổi độ cao camera ·
+        Bấm vào bệ hiện vật để soi cận cảnh.
+      </div>
+      <canvas id="minimap" width="146" height="146"></canvas>
+    </div>
+  </div>
+
+  <aside id="info-drawer" class="panel">
+    <span class="zone-tag" id="art-zone"></span>
+    <h2 id="art-title"></h2>
+    <div class="meta" id="art-meta"></div>
+    <p id="art-desc"></p>
+    <div class="drawer-actions">
+      <button id="btn-closer" class="active">Xem cận cảnh</button>
+      <button id="btn-close-info">Đóng</button>
+    </div>
+  </aside>
+
+  <div id="toast"></div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.165.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.165.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const AREAS = [
+      { name: 'Sảnh chính', pos: [0, 2.2, 14], target: [0, 1.2, 0] },
+      { name: 'Phân khu Sông Lô', pos: [-9.5, 2.1, 4.5], target: [-6.5, 1.2, -3.5] },
+      { name: 'Phân khu Đèo Bông Lau', pos: [9.5, 2.1, 4.5], target: [6.5, 1.2, -3.5] },
+      { name: 'Phân khu Hậu cần & Chỉ huy', pos: [0, 2.3, -12.5], target: [0, 1.2, -6.5] }
+    ];
+
+    const ARTIFACTS = [
+      {
+        id: 1, zone: 'Sảnh chính', x: -2.4, z: 3.5, shape: 'scroll', color: '#c8a96e',
+        title: 'Chỉ thị “Phải phá tan cuộc tấn công mùa Đông của giặc Pháp”',
+        meta: 'Niên đại: 07/10/1947 · Tư liệu chỉ huy',
+        desc: 'Văn kiện định hướng chiến lược quan trọng giúp bộ đội và nhân dân Việt Bắc chủ động phản công, bẻ gãy gọng kìm bao vây.'
+      },
+      {
+        id: 2, zone: 'Sảnh chính', x: 2.4, z: 3.5, shape: 'compass', color: '#b58938',
+        title: 'Bản đồ hành quân Việt Bắc Thu - Đông 1947',
+        meta: 'Niên đại: 1947 · Địa hình & tác chiến',
+        desc: 'Tái hiện hệ thống sông Lô, sông Gâm, Quốc lộ 3 và Quốc lộ 4 — nơi diễn ra thế trận chia cắt, vây hãm quân viễn chinh.'
+      },
+      {
+        id: 3, zone: 'Phân khu Sông Lô', x: -6.8, z: -1.2, shape: 'anchor', color: '#5c6b73',
+        title: 'Mỏ neo & mảnh vỏ ca-nô chiến đấu trên sông Lô',
+        meta: 'Trận Đoan Hùng - Khe Lau (10/1947)',
+        desc: 'Gắn với các trận phục kích ven sông Lô, chặn đứng đoàn tàu chiến và ca-nô cơ động của Pháp.'
+      },
+      {
+        id: 4, zone: 'Phân khu Sông Lô', x: -6.8, z: -6.2, shape: 'shell', color: '#8f5d3b',
+        title: 'Ống đạn pháo & khí tài công binh ven sông',
+        meta: 'Mặt trận Sông Lô · Hiện vật phục dựng',
+        desc: 'Minh chứng cho khả năng cơ động hỏa lực và phối hợp chặt chẽ giữa chủ lực với dân quân địa phương.'
+      },
+      {
+        id: 5, zone: 'Phân khu Đèo Bông Lau', x: 6.8, z: -1.2, shape: 'crate', color: '#7a5438',
+        title: 'Hòm quân trang chiến lợi phẩm Đèo Bông Lau',
+        meta: 'Trận Đèo Bông Lau (30/10/1947)',
+        desc: 'Đại đội 675 phục kích trên Quốc lộ 4, phá hủy nhiều xe cơ giới và thu giữ quân trang tiếp viện.'
+      },
+      {
+        id: 6, zone: 'Phân khu Đèo Bông Lau', x: 6.8, z: -6.2, shape: 'helmet', color: '#4d5d4e',
+        title: 'Mũ sắt & trang bị thông tin mặt trận Cao - Bắc - Lạng',
+        meta: 'Chiến trường Đông Bắc · 1947',
+        desc: 'Phản ánh tính chất phục kích đường đèo hiểm trở, cắt đứt liên lạc giữa các cứ điểm.'
+      },
+      {
+        id: 7, zone: 'Phân khu Hậu cần & Chỉ huy', x: -2.5, z: -7.5, shape: 'radio', color: '#485258',
+        title: 'Máy điện đàm liên lạc chiến dịch',
+        meta: 'Cơ quan đầu não Việt Bắc · 1947',
+        desc: 'Giữ nhịp chỉ huy thông suốt giữa các cánh quân trong điều kiện rừng núi, thời tiết khắc nghiệt.'
+      },
+      {
+        id: 8, zone: 'Phân khu Hậu cần & Chỉ huy', x: 2.5, z: -7.5, shape: 'canteen', color: '#a37b46',
+        title: 'Bi đông & gùi tiếp tế dân công Việt Bắc',
+        meta: 'Hậu cần nhân dân · Thu - Đông 1947',
+        desc: 'Biểu tượng cho sức mạnh hậu phương tại chỗ, bảo đảm lương thực, thuốc men cho bộ đội dài ngày.'
+      }
+    ];
+
+    const wrap = document.getElementById('canvas-wrap');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x14110e);
+    scene.fog = new THREE.FogExp2(0x14110e, 0.022);
+
+    const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 120);
+    camera.position.set(...AREAS[0].pos);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    wrap.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.target.set(...AREAS[0].target);
+
+    // Ánh sáng bảo tàng ấm áp
+    scene.add(new THREE.AmbientLight(0xffe8c2, 0.55));
+    const dirLight = new THREE.DirectionalLight(0xffdfb0, 1.25);
+    dirLight.position.set(8, 16, 10);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    // Sàn & tường phòng trưng bày
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(34, 34),
+      new THREE.MeshStandardMaterial({ color: 0x26211c, roughness: 0.75, metalness: 0.1 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x1d1915, roughness: 0.9 });
+    const wallSpecs = [
+      [34, 6, 0.5, 0, 3, -16],
+      [34, 6, 0.5, 0, 3, 16],
+      [0.5, 6, 34, -16, 3, 0],
+      [0.5, 6, 34, 16, 3, 0]
+    ];
+    wallSpecs.forEach(([w, h, d, x, y, z]) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+      m.position.set(x, y, z);
+      scene.add(m);
+    });
+
+    // Khung tranh treo tường trang trí
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0xd4a853, metalness: 0.5, roughness: 0.4 });
+    const artMat = new THREE.MeshStandardMaterial({ color: 0x3b2f23, roughness: 0.85 });
+    for (let i = -2; i <= 2; i++) {
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.8, 0.12), frameMat);
+      frame.position.set(i * 4.5, 2.8, -15.65);
+      const canvasMesh = new THREE.Mesh(new THREE.BoxGeometry(2.9, 1.5, 0.14), artMat);
+      canvasMesh.position.set(i * 4.5, 2.8, -15.63);
+      scene.add(frame, canvasMesh);
+    }
+
+    function createArtifactMesh(shape, color) {
+      const mat = new THREE.MeshStandardMaterial({ color, metalness: 0.35, roughness: 0.5 });
+      const g = new THREE.Group();
+      switch (shape) {
+        case 'scroll':
+          g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.15, 20), mat));
+          break;
+        case 'compass':
+          g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.16, 28), mat));
+          break;
+        case 'anchor': {
+          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.0, 12), mat);
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.12, 0.12), mat);
+          bar.position.y = 0.32;
+          g.add(stem, bar);
+          break;
+        }
+        case 'shell':
+          g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.95, 18), mat));
+          break;
+        case 'crate':
+          g.add(new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.65, 0.72), mat));
+          break;
+        case 'helmet':
+          g.add(new THREE.Mesh(new THREE.SphereGeometry(0.45, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.6), mat));
+          break;
+        case 'radio':
+          g.add(new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.62, 0.45), mat));
+          break;
+        default:
+          g.add(new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.5, 8, 16), mat));
+      }
+      g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      return g;
+    }
+
+    const pedestalMat = new THREE.MeshStandardMaterial({ color: 0x352e27, roughness: 0.65 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xd4a853, metalness: 0.6, roughness: 0.3 });
+    const hitTargets = [];
+    const artifactNodes = [];
+
+    ARTIFACTS.forEach((art) => {
+      const group = new THREE.Group();
+      group.position.set(art.x, 0, art.z);
+
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.92, 1.05, 24), pedestalMat);
+      ped.position.y = 0.525;
+      ped.castShadow = true;
+      ped.receiveShadow = true;
+
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.84, 0.035, 12, 32), trimMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 1.05;
+
+      const item = createArtifactMesh(art.shape, art.color);
+      item.position.y = 1.62;
+      item.userData = { artifact: art };
+
+      const spot = new THREE.PointLight(0xffd89b, 2.2, 5.5);
+      spot.position.set(0, 2.7, 0);
+
+      group.add(ped, ring, item, spot);
+      scene.add(group);
+      hitTargets.push(ped, item);
+      artifactNodes.push({ art, item });
+    });
+
+    // Trạng thái điều hướng
+    let mode = 'orbit'; // 'orbit' | 'walk'
+    let selectedArtifact = null;
+    const keys = {};
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+
+    const statusLine = document.getElementById('status-line');
+    const drawer = document.getElementById('info-drawer');
+    const toast = document.getElementById('toast');
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 1800);
+    }
+
+    function setArea(idx) {
+      const a = AREAS[idx];
+      camera.position.set(...a.pos);
+      controls.target.set(...a.target);
+      document.querySelectorAll('[data-area]').forEach((b) => b.classList.toggle('active', Number(b.dataset.area) === idx));
+      statusLine.textContent = `Chế độ ${mode === 'walk' ? 'Walk' : 'Orbit'} · Khu vực: ${a.name}`;
+    }
+
+    function openArtifact(art) {
+      selectedArtifact = art;
+      document.getElementById('art-zone').textContent = art.zone;
+      document.getElementById('art-title').textContent = art.title;
+      document.getElementById('art-meta').textContent = art.meta;
+      document.getElementById('art-desc').textContent = art.desc;
+      drawer.classList.add('open');
+    }
+
+    function viewCloser() {
+      if (!selectedArtifact) return;
+      controls.target.set(selectedArtifact.x, 1.55, selectedArtifact.z);
+      camera.position.set(selectedArtifact.x + 1.8, 2.05, selectedArtifact.z + 2.2);
+    }
+
+    document.getElementById('btn-orbit').onclick = () => {
+      mode = 'orbit';
+      document.getElementById('btn-orbit').classList.add('active');
+      document.getElementById('btn-walk').classList.remove('active');
+      statusLine.textContent = statusLine.textContent.replace('Walk', 'Orbit');
+    };
+    document.getElementById('btn-walk').onclick = () => {
+      mode = 'walk';
+      document.getElementById('btn-walk').classList.add('active');
+      document.getElementById('btn-orbit').classList.remove('active');
+      statusLine.textContent = statusLine.textContent.replace('Orbit', 'Walk');
+    };
+    document.querySelectorAll('[data-area]').forEach((b) => {
+      b.onclick = () => setArea(Number(b.dataset.area));
+    });
+    document.getElementById('btn-reset').onclick = () => { drawer.classList.remove('open'); setArea(0); };
+    document.getElementById('btn-closer').onclick = viewCloser;
+    document.getElementById('btn-close-info').onclick = () => drawer.classList.remove('open');
+    document.getElementById('btn-shot').onclick = () => {
+      renderer.render(scene, camera);
+      const link = document.createElement('a');
+      link.download = 'bao-tang-viet-bac-1947.png';
+      link.href = renderer.domElement.toDataURL('image/png');
+      link.click();
+      showToast('Đã lưu ảnh chụp màn hình PNG');
+    };
+
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      keys[k] = true;
+      if (k === 'e') { camera.position.y = Math.min(8, camera.position.y + 0.35); }
+      if (k === 'c') { camera.position.y = Math.max(1.1, camera.position.y - 0.35); }
+    });
+    window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+
+    function pickAt(clientX, clientY) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(hitTargets, true);
+      if (hits.length > 0) {
+        let obj = hits[0].object;
+        while (obj && !obj.userData.artifact) {
+          const found = artifactNodes.find((n) => Math.abs(n.art.x - obj.position.x) < 0.01 && Math.abs(n.art.z - obj.position.z) < 0.01);
+          if (found) { openArtifact(found.art); return true; }
+          obj = obj.parent;
+        }
+        if (obj?.userData?.artifact) { openArtifact(obj.userData.artifact); return true; }
+      }
+      return false;
+    }
+
+    let downPos = { x: 0, y: 0 };
+    renderer.domElement.addEventListener('pointerdown', (e) => { downPos = { x: e.clientX, y: e.clientY }; });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+      if (dist < 6) pickAt(e.clientX, e.clientY);
+    });
+    renderer.domElement.addEventListener('dblclick', (e) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObject(floor);
+      if (hits.length > 0) {
+        const p = hits[0].point;
+        const delta = new THREE.Vector3(p.x, camera.position.y, p.z).sub(camera.position);
+        delta.y = 0;
+        camera.position.add(delta);
+        controls.target.add(delta);
+        showToast('Đã di chuyển tới điểm chọn');
+      }
+    });
+
+    // Bản đồ mini
+    const mini = document.getElementById('minimap');
+    const mctx = mini.getContext('2d');
+    function drawMinimap() {
+      mctx.clearRect(0, 0, mini.width, mini.height);
+      const scale = 3.8, cx = mini.width / 2, cy = mini.height / 2;
+      mctx.strokeStyle = 'rgba(212,168,83,0.4)';
+      mctx.strokeRect(cx - 14 * scale, cy - 14 * scale, 28 * scale, 28 * scale);
+
+      ARTIFACTS.forEach((a) => {
+        mctx.fillStyle = selectedArtifact?.id === a.id ? '#fff' : '#d4a853';
+        mctx.beginPath();
+        mctx.arc(cx + a.x * scale, cy + a.z * scale, 3.2, 0, Math.PI * 2);
+        mctx.fill();
+      });
+
+      mctx.fillStyle = '#56d6a8';
+      mctx.beginPath();
+      mctx.arc(cx + camera.position.x * scale, cy + camera.position.z * scale, 4.2, 0, Math.PI * 2);
+      mctx.fill();
+    }
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = clock.getDelta();
+
+      if (mode === 'walk') {
+        const forward = new THREE.Vector3();
+        camera.getWorldDirection(forward);
+        forward.y = 0; forward.normalize();
+        const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+        const move = new THREE.Vector3();
+        if (keys['w']) move.add(forward);
+        if (keys['s']) move.sub(forward);
+        if (keys['d']) move.add(right);
+        if (keys['a']) move.sub(right);
+        if (move.lengthSq() > 0) {
+          move.normalize().multiplyScalar(6.5 * dt);
+          camera.position.add(move);
+          controls.target.add(move);
+        }
+      }
+
+      artifactNodes.forEach(({ item }, i) => {
+        item.rotation.y += dt * (selectedArtifact?.id === ARTIFACTS[i].id ? 1.1 : 0.35);
+      });
+
+      controls.update();
+      renderer.render(scene, camera);
+      drawMinimap();
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
